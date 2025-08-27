@@ -1,0 +1,361 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Memory Card Game</title>
+<style>
+  :root{
+    --bg: #0f172a;
+    --card: #ffffff;
+    --accent: #7c3aed;
+    --matched: #16a34a;
+  }
+  *{box-sizing:border-box;font-family:Inter,ui-sans-serif,system-ui,Segoe UI,Roboto,"Helvetica Neue",Arial;}
+  body{
+    margin:0;
+    min-height:100vh;
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    background:linear-gradient(180deg,#061025 0%, #07203a 100%);
+    color:#e6eef8;
+    padding:24px;
+  }
+
+  .game {
+    width:100%;
+    max-width:880px;
+    background:linear-gradient(180deg, rgba(255,255,255,0.03), rgba(255,255,255,0.01));
+    border-radius:12px;
+    padding:18px;
+    box-shadow:0 6px 30px rgba(2,6,23,0.6);
+  }
+
+  .header{
+    display:flex;
+    gap:12px;
+    align-items:center;
+    justify-content:space-between;
+    margin-bottom:12px;
+  }
+  .title { font-size:1.15rem; font-weight:600; display:flex; gap:10px; align-items:center;}
+  .controls { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+  .btn {
+    background:transparent;
+    border:1px solid rgba(255,255,255,0.08);
+    padding:6px 10px;
+    border-radius:8px;
+    cursor:pointer;
+    color:inherit;
+    font-weight:600;
+  }
+  .btn:active{ transform:translateY(1px) }
+
+  .stats { display:flex; gap:12px; align-items:center; font-size:0.95rem; opacity:0.95; }
+
+  .board {
+    display:grid;
+    gap:12px;
+    grid-template-columns:repeat(4, 1fr);
+    padding:12px;
+  }
+
+  .card {
+    perspective:1000px;
+  }
+  .card-inner {
+    position:relative;
+    width:100%;
+    padding-top:100%; 
+    transform-style:preserve-3d;
+    transition: transform 350ms cubic-bezier(.18,.9,.25,1);
+    border-radius:10px;
+    cursor:pointer;
+  }
+  .card.flipped .card-inner { transform: rotateY(180deg); }
+  .card-face {
+    position:absolute;
+    inset:0;
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    border-radius:10px;
+    backface-visibility:hidden;
+    box-shadow: 0 6px 18px rgba(2,6,23,0.6);
+    font-size:2.2rem;
+    user-select:none;
+  }
+  .face-front {
+    background:linear-gradient(135deg, rgba(255,255,255,0.06), rgba(255,255,255,0.02));
+    transform: rotateY(180deg);
+    border:1px solid rgba(255,255,255,0.04);
+    color:var(--bg);
+    font-weight:700;
+  }
+  .face-back {
+    background:linear-gradient(135deg,#0b1220, #061026);
+    border:1px solid rgba(255,255,255,0.03);
+    color:var(--card);
+    font-size:1.4rem;
+    display:flex;
+    flex-direction:column;
+    gap:6px;
+  }
+
+  .matched .card-inner { box-shadow:0 0 0 4px rgba(22,163,74,0.08); }
+  .matched .face-front { background:linear-gradient(135deg, rgba(22,163,74,0.15), rgba(22,163,74,0.06)); }
+
+  .overlay {
+    display:none;
+    position:fixed;
+    inset:0;
+    align-items:center;
+    justify-content:center;
+    background:rgba(2,6,23,0.6);
+    color:#e6eef8;
+    z-index:50;
+  }
+  .overlay.show { display:flex; }
+  .modal {
+    background:linear-gradient(180deg,#071024,#0b1530);
+    padding:22px;
+    border-radius:12px;
+    text-align:center;
+    max-width:420px;
+    width:90%;
+  }
+  .modal h2{margin:0 0 8px 0}
+  .small { font-size:0.95rem; opacity:0.9; margin-bottom:12px; }
+  .difficulty { display:flex; gap:8px; justify-content:center; margin-left:8px;}
+  .diff-btn { padding:6px 10px; border-radius:8px; border:1px solid rgba(255,255,255,0.06); cursor:pointer; }
+
+  @media (max-width:640px){
+    .board { grid-template-columns:repeat(3,1fr); gap:10px; }
+    .title { font-size:1rem; }
+  }
+
+</style>
+</head>
+<body>
+  <div class="game" role="application" aria-label="Memory card game">
+    <div class="header">
+      <div class="title">🧠 Memory Match</div>
+      <div class="controls">
+        <div class="stats">
+          <div>Moves: <span id="moves">0</span></div>
+          <div>|</div>
+          <div>Time: <span id="timer">0:00</span></div>
+          <div>|</div>
+          <div>Matches: <span id="matches">0</span>/<span id="pairs">8</span></div>
+        </div>
+        <button class="btn" id="restartBtn" title="Restart">Restart</button>
+        <button class="btn" id="shuffleBtn" title="Shuffle & Restart">Shuffle</button>
+        <button class="btn" id="showHelp">How to</button>
+      </div>
+    </div>
+
+    <div id="board" class="board" aria-live="polite"></div>
+  </div>
+
+  <div class="overlay" id="overlay">
+    <div class="modal" role="dialog" aria-modal="true">
+      <h2>Well done! 🎉</h2>
+      <p class="small" id="resultText"></p>
+      <div style="display:flex;gap:8px;justify-content:center;">
+        <button class="btn" id="again">Play again</button>
+        <button class="btn" id="closeModal">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+  const PAIRS = 8; const icons = ["🍎","🍊","🍋","🍇","🍓","🍉","🥝","🍒","🍍","🥥","🍑","🍐"]; // pool
+
+  let boardEl = document.getElementById('board');
+  let movesEl = document.getElementById('moves');
+  let timerEl = document.getElementById('timer');
+  let matchesEl = document.getElementById('matches');
+  let pairsEl = document.getElementById('pairs');
+  pairsEl.textContent = PAIRS;
+
+  let firstCard = null;
+  let secondCard = null;
+  let lockBoard = false;
+  let moves = 0;
+  let matches = 0;
+  let startTime = null;
+  let timerInterval = null;
+
+  function shuffleArray(a){
+    for(let i=a.length-1;i>0;i--){
+      const j = Math.floor(Math.random()*(i+1));
+      [a[i], a[j]] = [a[j], a[i]];
+    }
+    return a;
+  }
+
+  function formatTime(ms){
+    if(!ms) return '0:00';
+    const s = Math.floor(ms/1000);
+    const mm = Math.floor(s/60);
+    const ss = s % 60;
+    return mm + ':' + (ss<10 ? '0'+ss : ss);
+  }
+
+  function buildDeck(pairs){
+    const pool = icons.slice(0); 
+    shuffleArray(pool);
+    const selected = pool.slice(0, pairs);
+    const deck = selected.concat(selected);  shuffleArray(deck);
+    return deck;
+  }
+
+  function renderBoard(){
+    boardEl.innerHTML = '';
+    firstCard = secondCard = null;
+    lockBoard = false;
+    moves = 0;
+    matches = 0;
+    startTime = null;
+    clearInterval(timerInterval);
+    updateUI();
+
+    const deck = buildDeck(PAIRS);
+    deck.forEach((symbol, idx) => {
+      const card = document.createElement('button');
+      card.className = 'card';
+      card.setAttribute('aria-label', 'Card');
+      card.setAttribute('data-value', symbol);
+      card.setAttribute('data-index', idx);
+      card.innerHTML = `
+        <div class="card-inner" role="img" aria-hidden="true">
+          <div class="card-face face-back">
+            <div style="font-size:1.1rem">?</div>
+            <div style="font-size:0.75rem;opacity:0.8">Flip me</div>
+          </div>
+          <div class="card-face face-front">${symbol}</div>
+        </div>
+      `;
+      card.addEventListener('click', onCardClick);
+      boardEl.appendChild(card);
+    });
+  }
+
+  function onCardClick(e){
+    const card = e.currentTarget;
+    if (lockBoard) return;
+    if (card === firstCard) return;
+    if (!startTime) {
+      startTime = Date.now();
+      timerInterval = setInterval(() => {
+        timerEl.textContent = formatTime(Date.now() - startTime);
+      }, 250);
+    }
+
+    flipCard(card);
+
+    if (!firstCard) {
+      firstCard = card;
+      return;
+    }
+    secondCard = card;
+    moves++;
+    updateUI();
+
+    const a = firstCard.dataset.value;
+    const b = secondCard.dataset.value;
+
+    if (a === b) {
+      firstCard.classList.add('matched');
+      secondCard.classList.add('matched');
+      matches++;
+      updateUI();
+      resetTurn(true);
+      if (matches === PAIRS) {
+        gameWon();
+      }
+    } else { 
+      lockBoard = true;
+      setTimeout(() => {
+        unflipCard(firstCard);
+        unflipCard(secondCard);
+        resetTurn(false);
+      }, 800);
+    }
+  }
+
+  function flipCard(card){
+    card.classList.add('flipped');
+    const inner = card.querySelector('.card-inner');
+    if (inner) inner.setAttribute('aria-hidden','false');
+  }
+
+  function unflipCard(card){
+    card.classList.remove('flipped');
+    const inner = card.querySelector('.card-inner');
+    if (inner) inner.setAttribute('aria-hidden','true');
+  }
+
+  function resetTurn(matched){
+    [firstCard, secondCard] = [null, null];
+    lockBoard = false;
+    updateUI();
+  }
+
+  function updateUI(){
+    movesEl.textContent = moves;
+    matchesEl.textContent = matches;
+    if (!startTime) timerEl.textContent = '0:00';
+  }
+
+  function gameWon(){
+    clearInterval(timerInterval);
+    const timeUsed = Date.now() - startTime;
+    const overlay = document.getElementById('overlay');
+    const resultText = document.getElementById('resultText');
+    resultText.textContent = `You finished in ${moves} moves — time ${formatTime(timeUsed)}.`;
+    overlay.classList.add('show');
+  }
+
+  document.getElementById('restartBtn').addEventListener('click', ()=>{
+    renderBoard();
+    document.getElementById('overlay').classList.remove('show');
+  });
+
+  document.getElementById('shuffleBtn').addEventListener('click', ()=>{
+    renderBoard();
+    document.getElementById('overlay').classList.remove('show');
+  });
+
+  document.getElementById('again').addEventListener('click', ()=>{
+    renderBoard();
+    document.getElementById('overlay').classList.remove('show');
+  });
+  document.getElementById('closeModal').addEventListener('click', ()=>{
+    document.getElementById('overlay').classList.remove('show');
+  });
+
+  document.getElementById('showHelp').addEventListener('click', ()=>{
+    alert('Flip two cards. If they match, they stay revealed. Match all pairs to win. Use Restart to start over.');
+  });
+
+   boardEl.addEventListener('keydown', (e)=>{
+    if (e.key === 'Enter' || e.key === ' ') {
+      const target = e.target;
+      if (target && target.classList.contains('card')) {
+        e.preventDefault();
+        target.click();
+      }
+    }
+  });
+
+
+  renderBoard();
+
+
+  window.memoryGame = { renderBoard, buildDeck };
+
+  </script>
+</body>
+</html>
